@@ -55,6 +55,29 @@ dependencies. Run `node scripts/compile.mjs` to fetch releases and preview
 `dist/`. An optional `GITHUB_TOKEN` authenticates GitHub API requests.
 Keep `dist/`, `.cache/` and private keys out of commits.
 
+## Maintainer review
+
+Only merge through a pull request. A maintainer other than the author
+must approve the current diff and the GitHub Actions `validate` check must
+pass against up-to-date `main`. New commits dismiss stale approvals.
+Direct writes, force pushes and branch deletion are blocked. No bypass
+actors are configured. A sole maintainer can review external submissions
+but needs a second eligible reviewer for their own changes.
+
+Check the publisher’s identity, control of every added or changed feed,
+key fingerprints and overlapping namespace claims. For a rotation or
+revocation, confirm the request with the existing owner. Follow the
+[identity proof policy](https://github.com/daena-archive/daena/blob/main/docs/plugins/PLUGIN_REGISTRY.md#identity-proof).
+Automated validation checks the submitted data. It cannot establish ownership.
+
+Use a GitHub CLI account with repository administration visibility to run
+`npm run check:operations`. It reads effective branch rules, bypass settings,
+the publication workflow and the Pages environment from GitHub. Keep this
+check separate from publication so an API permissions error cannot hold
+up a revocation. If it fails, inspect the
+[registry rules](https://github.com/daena-archive/plugin-registry/rules/30136623)
+and the `github-pages` deployment policy before accepting registrations.
+
 ## Publication
 
 The Pages workflow runs on pushes to `main`, every six hours and manually
@@ -73,6 +96,15 @@ are unknown. An empty catalog is valid when no release qualifies.
 For an omitted release, check the workflow log for the repository, release
 ID, asset ID and reason. On incomplete scans the collector can reuse
 previously verified listings that still meet current policy. If discovery
-fails, the workflow deploys trust alone and reports the error. Clients retain
-their saved catalog. Check GitHub availability and rate limits, then rerun
-the workflow from `main`.
+fails, Pages receives only the trust snapshot staged before collection.
+The workflow reports failure after deployment. Confirm `trust.json` includes
+the revocation. Clients retain their saved catalog and apply the updated
+trust policy to each download. Check GitHub availability and rate limits,
+then rerun from `main`. Confirm the new catalog excludes revoked assets and
+the desktop can review an eligible replacement.
+
+To verify the six-hour schedule, check the most recent completed
+`schedule` event for `publish.yml`. Confirm deployment succeeded, inspect
+cache restoration and the final collector summary after the fixture tests,
+then compare metadata against eligible asset counters at observation time.
+A manual run can restore service but cannot demonstrate scheduled execution.
