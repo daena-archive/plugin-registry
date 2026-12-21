@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 2,
+  "id": "com.github.daena-archive",
+  "keys": [
+    {
+      "keyId": "continuity-2026-12",
+      "publicKey": "U60S0xmyD7O7AmBzKyD4Qo/gcseBXVI2v85DNf1/hX8="
+    }
+  ],
+  "plugins": [
+    {
+      "id": "com.github.daena-archive.continuity",
+      "sourceRepo": "https://github.com/daena-archive/continuity-tracker"
+    }
+  ]
+}
