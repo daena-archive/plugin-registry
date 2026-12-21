@@ -77,7 +77,7 @@ async function download(url, request) {
   throw new Error("too many redirects");
 }
 
-async function scan(repo, index, cache, nextCache, request, warn, now) {
+async function scan(repo, index, cache, nextCache, request, warn, now, stats) {
   const path = repo.slice("https://github.com/".length);
   const seen = new Set();
   const records = [];
@@ -100,7 +100,9 @@ async function scan(repo, index, cache, nextCache, request, warn, now) {
           let pkg;
           if ((asset.digest || asset.updated_at) && cache[key]?.fingerprint === fingerprint) {
             pkg = cache[key].pkg;
+            stats.reused++;
           } else {
+            stats.fetched++;
             const bytes = await download(artifactUrl, request).catch((error) => {
               incomplete = true;
               throw error;
@@ -162,11 +164,12 @@ export async function discover(
   const catalog = { schemaVersion: 1, plugins: [] };
   const metadata = { schemaVersion: 1, generatedAt: now, plugins: [] };
   const nextCache = {};
+  const stats = { reused: 0, fetched: 0 };
   const byId = new Map();
   const repos = new Set([...index.registrations.values()].map((p) => p.sourceRepo.toLowerCase()));
   let incompleteScan = false;
   for (const repo of repos) {
-    const { records, incomplete } = await scan(repo, index, cache, nextCache, request, warn, now);
+    const { records, incomplete } = await scan(repo, index, cache, nextCache, request, warn, now, stats);
     incompleteScan ||= incomplete;
     for (const record of records) {
       const id = record.pkg.id;
@@ -187,7 +190,7 @@ export async function discover(
     const counts = Number.isSafeInteger(total) ? { downloads: total, downloadsAsOf: now } : {};
     metadata.plugins.push({ id, version, digest, hostApi, releaseNotes, observedAt, ...counts });
   }
-  return { catalog, metadata, cache: nextCache };
+  return { catalog, metadata, cache: nextCache, stats };
 }
 
 export async function publishCatalog(root, index, options = {}) {
@@ -208,6 +211,6 @@ export async function publishCatalog(root, index, options = {}) {
   writeFileSync(join(root, CACHE_FILE), JSON.stringify(result.cache));
   writeFileSync(join(root, "dist", "catalog-metadata.json"), metadata);
   writeFileSync(join(root, "dist", "catalog.json"), catalog);
-  console.log(`Compiled ${result.catalog.plugins.length} extension listings`);
+  console.log(`Compiled ${result.catalog.plugins.length} extension listings. Asset cache hits: ${result.stats.reused}, download attempts: ${result.stats.fetched}.`);
   return result;
 }

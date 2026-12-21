@@ -8,3 +8,8 @@ Describe the publisher, extensions, repository or key changes and link the owner
 - [ ] `npm test` and `node scripts/compile.mjs --check` pass.
 
 New versions of registered extensions can ship directly on GitHub Releases.
+
+## Maintainer review
+
+- [ ] I independently checked publisher ownership, repository control, public key fingerprints and overlapping namespace claims for the current diff.
+- [ ] I confirmed any key rotation, feed transfer or revocation with the existing owner.

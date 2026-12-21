@@ -2,6 +2,7 @@
   "name": "plugin-registry",
   "private": true,
   "scripts": {
+    "check:operations": "node scripts/check-operations.mjs",
     "test": "node scripts/compile.test.mjs && node scripts/discover.test.mjs"
   },
   "dependencies": {

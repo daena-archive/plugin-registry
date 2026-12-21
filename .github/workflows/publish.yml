@@ -31,6 +31,10 @@ jobs:
         run: |
           node scripts/compile.test.mjs
           node scripts/compile.mjs --trust-only
+          # Discovery can fail after writing part of dist. Freeze the
+          # independently validated trust snapshot before fetching releases.
+          mkdir "$RUNNER_TEMP/trust-only"
+          cp dist/trust.json "$RUNNER_TEMP/trust-only/"
       - uses: actions/cache/restore@v4
         continue-on-error: true
         with:
@@ -55,7 +59,7 @@ jobs:
           key: verified-assets-v1-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: ${{ steps.discover.outcome == 'success' && 'dist' || format('{0}/trust-only', runner.temp) }}
 
   deploy:
     needs: compile

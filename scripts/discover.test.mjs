@@ -159,13 +159,39 @@ try {
   assert.ok(warnings.some((s) => s.includes("unregistered")));
   assert.ok(warnings.some((s) => s.includes("tag")));
   assert.equal(downloads, 5);
+  assert.deepEqual(result.stats, { reused: 0, fetched: 5 });
 
   downloads = 0;
   const again = await publishCatalog(dir, index, options);
   assert.equal(downloads, 0);
+  assert.deepEqual(again.stats, { reused: 5, fetched: 0 });
   assert.deepEqual(again.metadata, result.metadata);
   assert.deepEqual(JSON.parse(readFileSync(join(dir, "dist", "catalog.json"))), result.catalog);
   assert.deepEqual(JSON.parse(readFileSync(join(dir, "dist", "catalog-metadata.json"))), result.metadata);
+  // Publish new trust even if discovery is down and all
+  // cached releases are revoked. Recovery must recheck the same cache.
+  const revocations = join(dir, "revocations.json");
+  const cli = join(import.meta.dirname, "compile.mjs");
+  const revocation = {
+    schemaVersion: 1,
+    digests: [listing.digest, notes.digest, result.cache[`${sourceRepo}#${first.id}`].pkg.digest],
+  };
+  writeFileSync(revocations, JSON.stringify(revocation));
+  execFileSync(process.execPath, [cli, "--trust-only", dir]);
+  const offline = { ...options, request: async () => new Response("", { status: 503 }) };
+  await assert.rejects(publishCatalog(dir, compileIndex(dir), offline), /Incomplete/);
+  const updated = JSON.parse(readFileSync(join(dir, "dist", "trust.json")));
+  assert.deepEqual(updated.revocations.digests, revocation.digests);
+  // Change the feed, not the revocations. Only the new release is eligible.
+  const replacement = asset(16, a, "1.11.0", 6);
+  const previousPage = routes["releases:2"];
+  routes["releases:2"] = page([{ id: 3, tag_name: "v1.10.0" }, { id: 5, tag_name: "v1.11.0" }]);
+  routes["releases/5/assets:1"] = page([replacement]);
+  const recovered = await publishCatalog(dir, compileIndex(dir), options);
+  assert.deepEqual(recovered.catalog.plugins.map((row) => row.version), ["1.11.0"]);
+  assert.equal(recovered.metadata.plugins[0].downloads, 6);
+  assert.deepEqual(recovered.stats, { reused: 5, fetched: 1 });
+  routes["releases:2"] = previousPage;
   routes["releases/1/assets:2"] = page([first, second]);
   first.download_count = 10;
   delete second.download_count;
