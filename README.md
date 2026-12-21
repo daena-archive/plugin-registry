@@ -57,12 +57,18 @@ Keep `dist/`, `.cache/` and private keys out of commits.
 
 ## Maintainer review
 
-Only merge through a pull request. A maintainer other than the author
-must approve the current diff and the GitHub Actions `validate` check must
-pass against up-to-date `main`. New commits dismiss stale approvals.
-Direct writes, force pushes and branch deletion are blocked. No bypass
-actors are configured. A sole maintainer can review external submissions
-but needs a second eligible reviewer for their own changes.
+Every change to `main` requires a pull request and a passing GitHub Actions
+`validate` check against up-to-date `main`. Direct writes, force pushes and
+branch deletion are blocked. No bypass actors are configured.
+
+With one maintainer who can write to the repository, GitHub requires zero
+approvals on all PRs. The maintainer must still review external submissions
+before merging. Before granting a second person write access, set the
+[registry rules](https://github.com/daena-archive/plugin-registry/rules/30136623)
+to require at least one independent approval. New commits dismiss stale
+approvals. Run `npm run check:operations` after changing access. The audit
+flags a missing approval requirement when multiple collaborators can write.
+It does not change GitHub settings automatically.
 
 Check the publisher’s identity, control of every added or changed feed,
 key fingerprints and overlapping namespace claims. For a rotation or
