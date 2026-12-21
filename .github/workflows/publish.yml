@@ -3,22 +3,56 @@ name: Publish trust and catalog
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
+
+concurrency:
+  group: registry-pages
+  cancel-in-progress: false
 
 jobs:
   compile:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    outputs:
+      discovery: ${{ steps.discover.outcome }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: node scripts/compile.test.mjs
-      - run: node scripts/compile.mjs
+      - name: Validate identities and prepare trust independently
+        run: |
+          node scripts/compile.test.mjs
+          node scripts/compile.mjs --trust-only
+      - uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: .cache/assets-v1.json
+          key: verified-assets-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: verified-assets-v1-
+      - name: Collect public releases
+        id: discover
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          npm ci --ignore-scripts
+          node scripts/discover.test.mjs
+          node scripts/compile.mjs
+      - uses: actions/cache/save@v4
+        if: steps.discover.outcome == 'success'
+        continue-on-error: true
+        with:
+          path: .cache/assets-v1.json
+          key: verified-assets-v1-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
@@ -26,9 +60,16 @@ jobs:
   deploy:
     needs: compile
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+      - if: needs.compile.outputs.discovery != 'success'
+        run: |
+          echo "::error::Published trust only. Inspect the release collector log and rerun from main."
+          exit 1

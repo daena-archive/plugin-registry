@@ -1,8 +1,10 @@
-Register or rotate a publisher identity. This PR does not grant plugin capabilities.
+Describe the publisher, extensions, repository or key changes and link the ownership evidence.
 
-- [ ] `publishers/<id>/publisher.json` id matches the directory
-- [ ] Ed25519 verifying keys only; signing key stays offline
-- [ ] `sourceRepo` is an `https://github.com/<owner>/<repo>` URL I control
-- [ ] Plugin ids are `id` or `id.*`
-- [ ] Identity proof: GitHub source-repo ownership or `.well-known/daena-plugin-publisher`
-- [ ] Revocations include `publicKey` unless they are publisher-wide
+- [ ] Directory and publisher ID match. Extension IDs are unique and within that publisher's namespace.
+- [ ] Each extension points to a public GitHub repository under the publisher's control.
+- [ ] Publisher identity and control of each new or changed repository can be verified.
+- [ ] Only Ed25519 public keys are included. No private keys, archives, caches or generated snapshots are committed.
+- [ ] Key revocations include `publicKey` unless they are publisher-wide.
+- [ ] `npm test` and `node scripts/compile.mjs --check` pass.
+
+New versions of registered extensions can ship directly on GitHub Releases.

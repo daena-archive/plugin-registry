@@ -14,7 +14,7 @@ try {
   const empty = compileIndex(emptyRoot);
   assert.equal(empty.trust.schemaVersion, 1);
   assert.deepEqual(empty.trust.publishers, {});
-  assert.deepEqual(empty.catalog.plugins, []);
+  assert.equal(empty.registrations.size, 0);
 
   mkdirSync(join(root, "publishers", "com.example"), { recursive: true });
   writeFileSync(
@@ -35,13 +35,15 @@ try {
   assert.equal(compiled.trust.publishers["com.example"].keys[0].keyId, "2026-09");
   assert.equal("sourceRepo" in compiled.trust.publishers["com.example"], false);
 
-  // Exercise the exact invocation used by Pages and compare both emitted files.
+  // Run the real entry point without contacting a publisher.
   const cli = join(import.meta.dirname, "compile.mjs");
   execFileSync(process.execPath, [cli, "--check", root]);
-  execFileSync(process.execPath, [cli, root]);
+  execFileSync(process.execPath, [cli, "--trust-only", root]);
   assert.deepEqual(readFileSync(join(root, "dist", "trust.json")), compiled.trustBytes);
-  assert.deepEqual(JSON.parse(readFileSync(join(root, "dist", "catalog.json"), "utf8")), compiled.catalog);
-
+  assert.equal(
+    compiled.registrations.get("com.example.genealogy").sourceRepo,
+    "https://github.com/example/daena-plugins",
+  );
   const bad = join(root, "publishers", "com.example", "publisher.json");
   writeFileSync(
     bad,

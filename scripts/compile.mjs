@@ -30,6 +30,7 @@ function rejectUnknownKeys(value, allowed, path) {
 }
 
 function decodePublicKey(value, path) {
+  if (typeof value !== "string") fail(`${path} must be a 32-byte Ed25519 public key`);
   const bytes = Buffer.from(value, "base64");
   if (!value || bytes.length !== 32 || bytes.toString("base64") !== value) {
     fail(`${path} must be a 32-byte Ed25519 public key`);
@@ -37,32 +38,54 @@ function decodePublicKey(value, path) {
   return value;
 }
 
+function validId(value) {
+  return typeof value === "string" && /^[a-z0-9][a-z0-9_-]*(?:\.[a-z0-9][a-z0-9_-]*)+$/.test(value);
+}
+
 function pluginAllowed(publisher, pluginId) {
   return pluginId === publisher || pluginId.startsWith(`${publisher}.`);
 }
 
+function repository(value, path) {
+  const url = typeof value === "string" ? value.replace(/\/$/, "").replace(/\.git$/, "") : "";
+  if (!GITHUB_REPO.test(url) || url.split("/").some((part) => /^\.+$/.test(part))) {
+    fail(`${path}: sourceRepo must be an https GitHub repository URL`);
+  }
+  return url;
+}
+
 function validatePublisher(directoryName, record, path) {
   assertPlainObject(record, path);
-  rejectUnknownKeys(record, new Set(["schemaVersion", "id", "keys", "sourceRepo", "plugins"]), path);
-  if (record.schemaVersion !== SCHEMA_VERSION) fail(`${path}: schemaVersion must be ${SCHEMA_VERSION}`);
+  if (![1, 2].includes(record.schemaVersion)) fail(`${path}: expected publisher schema 1 or 2`);
+  const legacy = record.schemaVersion === 1;
+  const fields = new Set(["schemaVersion", "id", "keys", "plugins"]);
+  if (legacy) fields.add("sourceRepo");
+  rejectUnknownKeys(record, fields, path);
   if (record.id !== directoryName) fail(`${path}: id must match directory name ${directoryName}`);
-  if (!record.id) fail(`${path}: id is required`);
+  if (!validId(record.id)) fail(`${path}: invalid publisher id`);
+  const keyIds = new Set();
   if (!Array.isArray(record.keys) || record.keys.length === 0) fail(`${path}: keys must be a non-empty array`);
   for (const [index, key] of record.keys.entries()) {
     const keyPath = `${path}.keys[${index}]`;
     assertPlainObject(key, keyPath);
     rejectUnknownKeys(key, new Set(["keyId", "publicKey"]), keyPath);
-    if (!key.keyId) fail(`${keyPath}: keyId is required`);
+    if (typeof key.keyId !== "string" || !key.keyId.trim() || keyIds.has(key.keyId))
+      fail(`${keyPath}: unique keyId required`);
+    keyIds.add(key.keyId);
     decodePublicKey(key.publicKey, `${keyPath}.publicKey`);
   }
-  if (typeof record.sourceRepo !== "string" || !GITHUB_REPO.test(record.sourceRepo.replace(/\.git$/, ""))) {
-    fail(`${path}: sourceRepo must be an https GitHub repository URL`);
-  }
+  const sourceRepo = legacy ? repository(record.sourceRepo, path) : undefined;
   if (!Array.isArray(record.plugins)) fail(`${path}: plugins must be an array`);
-  for (const pluginId of record.plugins) {
-    if (typeof pluginId !== "string" || !pluginId) fail(`${path}: plugin ids must be non-empty strings`);
-    if (!pluginAllowed(record.id, pluginId)) fail(`${path}: plugin id ${pluginId} must be ${record.id} or ${record.id}.*`);
-  }
+  return record.plugins.map((plugin, i) => {
+    const item = legacy ? { id: plugin, sourceRepo } : plugin;
+    const itemPath = `${path}.plugins[${i}]`;
+    assertPlainObject(item, itemPath);
+    rejectUnknownKeys(item, new Set(["id", "sourceRepo"]), itemPath);
+    if (!validId(item.id) || !pluginAllowed(record.id, item.id)) {
+      fail(`${path}: plugin id ${item.id} must be ${record.id} or ${record.id}.*`);
+    }
+    return { id: item.id, publisher: record.id, sourceRepo: repository(item.sourceRepo, itemPath) };
+  });
 }
 
 function validateRevocations(record, path) {
@@ -79,10 +102,11 @@ function validateRevocations(record, path) {
     const keyPath = `${path}.keys[${index}]`;
     assertPlainObject(entry, keyPath);
     rejectUnknownKeys(entry, new Set(["publisher", "keyId", "publicKey"]), keyPath);
-    if (!entry.publisher) fail(`${keyPath}: publisher is required`);
+    if (!validId(entry.publisher)) fail(`${keyPath}: publisher is required`);
     if (Object.hasOwn(entry, "publicKey") && (!entry.publicKey || typeof entry.publicKey !== "string")) {
       fail(`${keyPath}: publicKey must be a 32-byte Ed25519 public key`);
     }
+    if (entry.keyId !== undefined && typeof entry.keyId !== "string") fail(`${keyPath}: invalid keyId`);
     if (entry.publicKey) decodePublicKey(entry.publicKey, `${keyPath}.publicKey`);
     if (!entry.publicKey && Object.hasOwn(entry, "keyId")) {
       fail(`${keyPath}: key revocation must include publicKey`);
@@ -97,7 +121,9 @@ function validateRevocations(record, path) {
     const packagePath = `${path}.packages[${index}]`;
     assertPlainObject(entry, packagePath);
     rejectUnknownKeys(entry, new Set(["pluginId", "version"]), packagePath);
-    if (!entry.pluginId) fail(`${packagePath}: pluginId is required`);
+    if (entry.version !== undefined && (typeof entry.version !== "string" || !entry.version.trim()))
+      fail(`${packagePath}: invalid version`);
+    if (!validId(entry.pluginId)) fail(`${packagePath}: pluginId is required`);
   }
 }
 
@@ -108,17 +134,18 @@ export function compileIndex(root) {
     fail("publishers/ directory is required");
   }
   const publishers = {};
-  const seen = new Set();
+  const registrations = new Map();
   for (const name of readdirSync(publishersRoot)) {
     if (name.startsWith(".")) continue;
     const directory = join(publishersRoot, name);
     if (!statSync(directory).isDirectory()) continue;
     const recordPath = join(directory, "publisher.json");
     if (!existsSync(recordPath)) fail(`missing ${recordPath}`);
-    if (seen.has(name)) fail(`colliding publisher directory: ${name}`);
-    seen.add(name);
     const record = readJson(recordPath);
-    validatePublisher(name, record, recordPath);
+    for (const registration of validatePublisher(name, record, recordPath)) {
+      if (registrations.has(registration.id)) fail(`duplicate plugin id: ${registration.id}`);
+      registrations.set(registration.id, registration);
+    }
     publishers[record.id] = {
       keys: record.keys.map((key) => ({ keyId: key.keyId, publicKey: key.publicKey })),
     };
@@ -132,17 +159,16 @@ export function compileIndex(root) {
     publishers,
     revocations: {
       keys: revocations.keys ?? [],
-      digests: revocations.digests ?? [],
+      digests: (revocations.digests ?? []).map((digest) => digest.toLowerCase()),
       packages: revocations.packages ?? [],
     },
   };
-  const catalog = { schemaVersion: SCHEMA_VERSION, plugins: [] };
   const trustBytes = Buffer.from(`${JSON.stringify(trust, null, 2)}\n`);
   if (trustBytes.length > MAX_TRUST_BYTES) fail("compiled trust.json exceeds 256 KiB");
-  return { trust, catalog, trustBytes };
+  return { trust, registrations, trustBytes };
 }
 
-function main() {
+async function main() {
   const args = process.argv.slice(2);
   const checkOnly = args.includes("--check");
   const root = resolve(args.find((arg) => !arg.startsWith("--")) ?? join(import.meta.dirname, ".."));
@@ -154,20 +180,15 @@ function main() {
   const dist = join(root, "dist");
   mkdirSync(dist, { recursive: true });
   writeFileSync(join(dist, "trust.json"), compiled.trustBytes);
-  writeFileSync(join(dist, "catalog.json"), `${JSON.stringify(compiled.catalog, null, 2)}\n`);
-  console.log(
-    JSON.stringify(
-      { ok: true, trust: join(dist, "trust.json"), catalog: join(dist, "catalog.json") },
-      null,
-      2,
-    ),
-  );
+  if (args.includes("--trust-only")) return;
+  const { publishCatalog } = await import("./discover.mjs");
+  await publishCatalog(root, compiled);
 }
 
 const isMain = resolve(process.argv[1] ?? "") === resolve(join(import.meta.dirname, "compile.mjs"));
 if (isMain) {
   try {
-    main();
+    await main();
   } catch (error) {
     console.error(`plugin-registry error: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
