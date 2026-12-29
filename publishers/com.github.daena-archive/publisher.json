@@ -11,6 +11,10 @@
     {
       "id": "com.github.daena-archive.continuity",
       "sourceRepo": "https://github.com/daena-archive/continuity-tracker"
+    },
+    {
+      "id": "com.github.daena-archive.inkwell",
+      "sourceRepo": "https://github.com/daena-archive/daena-themes"
     }
   ]
 }
